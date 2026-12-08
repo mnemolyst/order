@@ -1074,18 +1074,13 @@ canvas.addEventListener('touchmove', function(event) {
 canvas.addEventListener('touchend', point_end);
 
 canvas.addEventListener('mousedown', function(event) {
-    if (touching === null) {
-        let point = transform_point([event.clientX, event.clientY]);
-        touching = false;
-        point_start(point);
-    }
+    let point = transform_point([event.clientX, event.clientY]);
+    point_start(point);
 });
 
 canvas.addEventListener('mousemove', function(event) {
-    if (touching === false) {
-        let point = transform_point([event.clientX, event.clientY]);
-        point_move(point);
-    }
+    let point = transform_point([event.clientX, event.clientY]);
+    point_move(point);
 });
 
 canvas.addEventListener('mouseup', point_end);
