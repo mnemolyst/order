@@ -137,6 +137,7 @@ function make_poly_item(point_generator, x, y, num_sides, side_length) {
         p_idx.push(idx);
     }
 
+    let bounding_box = [];
     let p_2d_idx = p_idx.map(x => x * 2);
     let inv_side_lengths = [];
     let rest_lengths = [];
@@ -188,6 +189,7 @@ function make_poly_item(point_generator, x, y, num_sides, side_length) {
     return {
         p_idx,
         p_2d_idx,
+        bounding_box,
         inv_side_lengths,
         rest_lengths,
         rest_lengths_sq,
@@ -215,23 +217,34 @@ function make_poly_item(point_generator, x, y, num_sides, side_length) {
             context.fill();
         },
 
+        update_bounding_box() {
+            let min_x = Infinity;
+            let min_y = Infinity;
+            let max_x = -Infinity;
+            let max_y = -Infinity;
+            for (let i = 0; i < this.p_2d_idx.length; i++) {
+                min_x = Math.min(min_x, points[this.p_2d_idx[i]]);
+                min_y = Math.min(min_y, points[this.p_2d_idx[i] + 1]);
+                max_x = Math.max(max_x, points[this.p_2d_idx[i]]);
+                max_y = Math.max(max_y, points[this.p_2d_idx[i] + 1]);
+            }
+            this.bounding_box = [min_x, min_y, max_x, max_y];
+        },
+
         constrain() {
             for (let i = 0; i < this.edge_vec_idx.length / 2; i++) {
                 let vecH = i * 2;
-                let delta = [
-                    points[this.edge_vec_idx[vecH + 1]]     - points[this.edge_vec_idx[vecH]],
-                    points[this.edge_vec_idx[vecH + 1] + 1] - points[this.edge_vec_idx[vecH] + 1]
-                ];
-                let delSq = delta[0] * delta[0] + delta[1] * delta[1];
+                let delta_x = points[this.edge_vec_idx[vecH + 1]]     - points[this.edge_vec_idx[vecH]];
+                let delta_y = points[this.edge_vec_idx[vecH + 1] + 1] - points[this.edge_vec_idx[vecH] + 1];
+                let delSq = delta_x * delta_x + delta_y * delta_y;
                 let im1 = 1;//this.scene.pointsInvMass[this.edge_vec_idx[vecH]/2];
                 let im2 = 1;//this.scene.pointsInvMass[this.edge_vec_idx[vecH+1]/2];
                 //diff = (delSq-this.rest_lengths_sq[i])/((delSq+this.rest_lengths_sq[i])*(im1+im2)*2);
                 let diff = (delSq - this.rest_lengths_sq[i]) / ((delSq + this.rest_lengths_sq[i]) * 4);
-                for (let j = 0; j < 2; j++) {
-                    let del = diff * delta[j];
-                    points[this.edge_vec_idx[vecH] + j]   += del * im1;
-                    points[this.edge_vec_idx[vecH+1] + j] -= del * im2;
-                }
+                points[this.edge_vec_idx[vecH]]   += diff * delta_x * im1;
+                points[this.edge_vec_idx[vecH+1]] -= diff * delta_x * im2;
+                points[this.edge_vec_idx[vecH] + 1]   += diff * delta_y * im1;
+                points[this.edge_vec_idx[vecH+1] + 1] -= diff * delta_y * im2;
             }
         },
 
@@ -242,19 +255,25 @@ function make_poly_item(point_generator, x, y, num_sides, side_length) {
             let bestj = -1;
             let bestp = -1;
 
-            // First check this poly's sides for penetration against "that" poly's points
+            // First check for bounding box overlap
+            let bb1 = this.bounding_box;
+            let bb2 = poly2.bounding_box;
+            if (bb1[2] < bb2[0] || bb2[2] < bb1[0] || bb1[3] < bb2[1] || bb2[3] < bb1[1]) {
+                return false;
+            }
+
+            // Then check this poly's sides for penetration against "that" poly's points
             for (let i = 0; i < this.p_2d_idx.length; i++) {
                 let j = (i + 1 < this.p_2d_idx.length) ? i + 1 : 0;
-                let norm = [ // unit normal of i-th side
-                    (points[this.p_2d_idx[j] + 1] - points[this.p_2d_idx[i] + 1]) * this.inv_side_lengths[i],
-                    (points[this.p_2d_idx[i]]     - points[this.p_2d_idx[j]])     * this.inv_side_lengths[i]
-                ];
+                // unit normal of i-th side
+                let norm_x = (points[this.p_2d_idx[j] + 1] - points[this.p_2d_idx[i] + 1]) * this.inv_side_lengths[i];
+                let norm_y = (points[this.p_2d_idx[i]]     - points[this.p_2d_idx[j]])     * this.inv_side_lengths[i];
 
                 let min12Proj = 0;
                 let max12Proj = 0;
                 let min12Projp = -1;
                 for (let p = 0; p < poly2.p_2d_idx.length; p++) {
-                    let proj = (points[poly2.p_2d_idx[p]] - points[this.p_2d_idx[i]]) * norm[0] + (points[poly2.p_2d_idx[p] + 1] - points[this.p_2d_idx[i] + 1]) * norm[1];
+                    let proj = (points[poly2.p_2d_idx[p]] - points[this.p_2d_idx[i]]) * norm_x + (points[poly2.p_2d_idx[p] + 1] - points[this.p_2d_idx[i] + 1]) * norm_y;
                     if (proj < min12Proj) {
                         min12Proj = proj;
                         min12Projp = p;
@@ -273,7 +292,7 @@ function make_poly_item(point_generator, x, y, num_sides, side_length) {
                 if (overlap > 0) {
                     if (overlap < minOverlap) {
                         minOverlap = overlap;
-                        bestNorm = norm;
+                        bestNorm = [norm_x, norm_y];
                         besti = this.p_2d_idx[i];
                         bestj = this.p_2d_idx[j];
                         bestp = poly2.p_2d_idx[min12Projp];
@@ -286,16 +305,14 @@ function make_poly_item(point_generator, x, y, num_sides, side_length) {
             // Then check "that" poly's sides
             for (let i = 0; i < poly2.p_2d_idx.length; i++) {
                 let j = (i + 1 < poly2.p_2d_idx.length) ? i + 1 : 0;
-                let norm = [ // unit normal of i-th side
-                    (points[poly2.p_2d_idx[j] + 1] - points[poly2.p_2d_idx[i] + 1]) * poly2.inv_side_lengths[i],
-                    (points[poly2.p_2d_idx[i]]     - points[poly2.p_2d_idx[j]])     * poly2.inv_side_lengths[i]
-                ];
+                let norm_x = (points[poly2.p_2d_idx[j] + 1] - points[poly2.p_2d_idx[i] + 1]) * poly2.inv_side_lengths[i];
+                let norm_y = (points[poly2.p_2d_idx[i]]     - points[poly2.p_2d_idx[j]])     * poly2.inv_side_lengths[i];
 
                 let min21Proj = 0;
                 let max21Proj = 0;
                 let min21Projp = -1;
                 for (let p = 0; p < this.p_2d_idx.length; p++) {
-                    let proj = (points[this.p_2d_idx[p]] - points[poly2.p_2d_idx[i]]) * norm[0] + (points[this.p_2d_idx[p] + 1] - points[poly2.p_2d_idx[i] + 1]) * norm[1];
+                    let proj = (points[this.p_2d_idx[p]] - points[poly2.p_2d_idx[i]]) * norm_x + (points[this.p_2d_idx[p] + 1] - points[poly2.p_2d_idx[i] + 1]) * norm_y;
                     if (proj < min21Proj) {
                         min21Proj = proj;
                         min21Projp = p;
@@ -315,7 +332,7 @@ function make_poly_item(point_generator, x, y, num_sides, side_length) {
                     //alert(overlap);
                     if (overlap < minOverlap) {
                         minOverlap = overlap;
-                        bestNorm = norm;
+                        bestNorm = [norm_x, norm_y];
                         besti = poly2.p_2d_idx[i];
                         bestj = poly2.p_2d_idx[j];
                         bestp = this.p_2d_idx[min21Projp];
@@ -597,6 +614,10 @@ function constrain() {
 }
 
 function collide_polys() {
+    for (let item of poly_items) {
+        item.update_bounding_box();
+    }
+
     for (let i = 0; i < poly_items.length; i++) {
         for (let j = i + 1; j < poly_items.length; j++) {
             if (poly_items[i].interacting
@@ -642,10 +663,10 @@ function tic() {
     verlet(render_interval);
     constrain();
     collide_polys();
-    collide_polys();
-    constrain();
-    collide_polys();
-    collide_polys();
+    // collide_polys();
+    // constrain();
+    // collide_polys();
+    // collide_polys();
     clip();
     safe_actions();
 }
