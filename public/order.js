@@ -117,6 +117,10 @@ let pan_x = 0;
 let pan_y = 0;
 let scale = 1.0;
 let gravity_constant = 32.2 * 12 / 1000000;
+let side_length = 20;
+
+let grid = [];
+let grid_size = side_length * 6;
 
 let frames = 0;
 let frame_rate = 0;
@@ -125,6 +129,39 @@ let collide_rate = 0;
 
 let state = 'none';
 let px = 0, py = 0;
+
+function init_grid() {
+    grid.length = 0;
+    for (let i = 0; i < canvas.width; i += grid_size) {
+        for (let j = 0; j < canvas.height; j += grid_size) {
+            grid.push([]);
+        }
+    }
+}
+
+function populate_grid() {
+    let num_cols = Math.ceil(canvas.width / grid_size);
+    let num_rows = Math.ceil(canvas.height / grid_size);
+    for (let i = 0; i < grid.length; i++) {
+        grid[i].length = 0;
+    }
+    for (let item of poly_items) {
+        item.seen_on_grid.length = 0;
+        let cell_1_col = Math.floor((item.bounding_box[0] + canvas.width * 0.5) / grid_size);
+        let cell_1_row = Math.floor((item.bounding_box[1] + canvas.height * 0.5) / grid_size);
+        let cell_2_col = Math.floor((item.bounding_box[2] + canvas.width * 0.5) / grid_size);
+        let cell_2_row = Math.floor((item.bounding_box[3] + canvas.height * 0.5) / grid_size);
+        cell_1_col = Math.min(num_cols - 1, Math.max(0, cell_1_col));
+        cell_1_row = Math.min(num_rows - 1, Math.max(0, cell_1_row));
+        cell_2_col = Math.min(num_cols - 1, Math.max(0, cell_2_col));
+        cell_2_row = Math.min(num_rows - 1, Math.max(0, cell_2_row));
+        for (let i = cell_1_col; i <= cell_2_col; i++) {
+            for (let j = cell_1_row; j <= cell_2_row; j++) {
+                grid[j * num_cols + i].push(item);
+            }
+        }
+    }
+}
 
 function make_poly_item(point_generator, x, y, num_sides, side_length) {
 
@@ -200,6 +237,7 @@ function make_poly_item(point_generator, x, y, num_sides, side_length) {
         interacting: true,
         clipping_plane: null,
         portal_pass: null,
+        seen_on_grid: [],
         color: rgba_to_hex(...color_map[num_sides]),
         fill_color: rgba_to_hex(...desaturate(...color_map[num_sides])),
 
@@ -613,26 +651,43 @@ function constrain() {
     }
 }
 
-function collide_polys() {
+function update_bounding_boxes() {
     for (let item of poly_items) {
         item.update_bounding_box();
     }
+}
 
-    for (let i = 0; i < poly_items.length; i++) {
-        for (let j = i + 1; j < poly_items.length; j++) {
-            if (poly_items[i].interacting
-                    && poly_items[j].interacting
-                    && poly_items[i].clipping_plane === poly_items[j].clipping_plane) {
-
-                let collision = poly_items[i].collide_poly(poly_items[j]);
-                if (collision) {
-                    collisions++;
+function collide_polys() {
+    for (let cell of grid) {
+        for (let i = 0; i < cell.length; i++) {
+            for (let j = i + 1; j < cell.length; j++) {
+                let a = cell[i];
+                let b = cell[j];
+                if (a.seen_on_grid.includes(b)) continue;
+                a.seen_on_grid.push(b);
+                if (a.interacting && b.interacting && a.clipping_plane === b.clipping_plane) {
+                    if (a.collide_poly(b)) {
+                        collisions++;
+                    }
                 }
-                //this.poly_items[i].color = '#ee0000';
-                //this.poly_items[j].color = '#ee0000';
             }
         }
     }
+    // for (let i = 0; i < poly_items.length; i++) {
+    //     for (let j = i + 1; j < poly_items.length; j++) {
+    //         if (poly_items[i].interacting
+    //                 && poly_items[j].interacting
+    //                 && poly_items[i].clipping_plane === poly_items[j].clipping_plane) {
+
+    //             let collision = poly_items[i].collide_poly(poly_items[j]);
+    //             if (collision) {
+    //                 collisions++;
+    //             }
+    //             //this.poly_items[i].color = '#ee0000';
+    //             //this.poly_items[j].color = '#ee0000';
+    //         }
+    //     }
+    // }
 }
 
 function clip() {
@@ -662,6 +717,8 @@ function tic() {
     accumulate_forces();
     verlet(render_interval);
     constrain();
+    update_bounding_boxes();
+    populate_grid();
     collide_polys();
     // collide_polys();
     // constrain();
@@ -790,7 +847,7 @@ function add_point(x, y) {
     return num_points++;
 }
 
-function make_regular_poly_generator(x, y, n, l = 20) {
+function make_regular_poly_generator(x, y, n, l) {
 
     return (x, y, l) => {
         let t = 2 * Math.PI / n
@@ -822,8 +879,8 @@ function make_regular_poly_coords(x, y, n, l = 20) {
 
 function add_regular_poly(x, y, n, clipping_plane = main_clipping_plane) {
 
-    let point_generator = make_regular_poly_generator(x, y, n, 20);
-    let poly_item = make_poly_item(point_generator, x, y, n, 20);
+    let point_generator = make_regular_poly_generator(x, y, n, side_length);
+    let poly_item = make_poly_item(point_generator, x, y, n, side_length);
 
     poly_item.nudge_color();
     poly_items.push(poly_item);
@@ -842,7 +899,7 @@ function add_rhomb_a(x, y, clipping_plane = main_clipping_plane) {
         ];
     };
 
-    let poly_item = make_poly_item(point_generator, x, y, 4, 20);
+    let poly_item = make_poly_item(point_generator, x, y, 4, side_length);
     poly_items.push(poly_item);
 
     clipping_plane.add_poly_item(poly_item);
@@ -1127,6 +1184,7 @@ window.onresize = function() {
     main_clipping_plane.clip_top = canvas.height * 0.5;
     palette.resize(palette.width);
     matrix_good = false;
+    init_grid();
 }
 
 let event = new Event('resize');
@@ -1136,8 +1194,8 @@ let x = (palette.clipping_plane.clip_left + palette.clipping_plane.clip_right) *
 let y = (palette.clipping_plane.clip_bottom + palette.clipping_plane.clip_top) * 0.5;
 for (let n of [3, 4, 5, 6, 7, 8, 9, 10]) {
 
-    let point_generator = make_regular_poly_generator(x, y, n, 20);
-    let poly_item = make_poly_item(point_generator, x, y, n, 20);
+    let point_generator = make_regular_poly_generator(x, y, n, side_length);
+    let poly_item = make_poly_item(point_generator, x, y, n, side_length);
 
     poly_item.on_click = (p) => {
         let new_item = poly_item.clone();
