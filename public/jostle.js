@@ -14,6 +14,10 @@ let drag_item = null;
 let delete_drag = false;
 let touching = null;
 
+let added_anything = false;
+let showing_tutorial = false;
+let tutorial_ttl = 0;
+
 let palette = {
     width: -3,
     handle_width: 50,
@@ -613,6 +617,32 @@ function render() {
         context.fillText('polys: ' + poly_items.length, 5, 35);
     }
 
+    if (showing_tutorial) {
+        let alpha = 255;
+        if (tutorial_ttl < 30) {
+            alpha = Math.floor(255 * (tutorial_ttl / 30));
+        }
+        context.beginPath();
+        let s = '#333333' + component_to_hex(alpha)
+        context.fillStyle = '#333333' + component_to_hex(alpha);
+        context.strokeStyle = '#aaaaaa' + component_to_hex(alpha);
+        context.lineWidth = 2;
+        context.roundRect(half_width - 50, 50, 50, 50, 5);
+        context.roundRect(half_width + 50, 50, 50, 50, 5);
+        context.stroke();
+        context.fill();
+        context.fillStyle = '#aaaaaa' + component_to_hex(alpha);
+        context.textBaseline = 'middle';
+        context.font = '30px Helvetica';
+        context.fillText('3', half_width - 33, 75);
+        context.fillText('0', half_width + 67, 75);
+        context.fillText('\u2026', half_width + 10, 75); // ...
+        tutorial_ttl -= 1;
+        if (tutorial_ttl <= 0) {
+            showing_tutorial = false;
+        }
+    }
+
     context.restore();
 }
 
@@ -886,6 +916,7 @@ function add_regular_poly(x, y, n, clipping_plane = main_clipping_plane) {
     poly_items.push(poly_item);
 
     clipping_plane.add_poly_item(poly_item);
+    added_anything = true;
 }
 
 function add_rhomb_a(x, y, clipping_plane = main_clipping_plane) {
@@ -1152,6 +1183,10 @@ canvas.addEventListener('touchmove', function(event) {
 canvas.addEventListener('touchend', point_end);
 
 canvas.addEventListener('mousedown', function(event) {
+    if (! added_anything) {
+        showing_tutorial = true;
+        tutorial_ttl = 100;
+    }
     let point = transform_point([event.clientX, event.clientY]);
     point_start(point);
 });

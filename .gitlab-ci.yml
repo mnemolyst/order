@@ -1,5 +1,5 @@
 # The Docker image that will be used to build your app
-image: node:lts
+image: alpine:latest
 create-pages:
   pages:
     # The folder that contains the files to be exposed at the Page URL
